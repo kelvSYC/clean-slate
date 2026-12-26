@@ -8,8 +8,7 @@
   a visitor can see who the game is a tribute to.
 
   It loads the real game in an iframe and plays it by clicking. The dice are
-  random, so every run plays a slightly different game; the checks are written
-  to hold for any roll.
+  random except where we need a specific roll to test passing.
 -->
 <meta charset="utf-8">
 <title>Clean Slate UI checks</title>
@@ -96,11 +95,49 @@ const firstRoll = dice().join();
 $("roll").click();
 check("a double click rolls once", dice().join() === firstRoll && $("roll").disabled);
 
+// ---- Screen reader announcements ------------------------------------------
+const live = d.querySelector('[aria-live="polite"]');
+check("one polite, atomic game announcement", live?.getAttribute("aria-atomic") === "true"
+  && d.querySelectorAll("[aria-live], [role=status], #game [role=alert]").length === 1);
+check("the live region isn't hidden from screen readers",
+  live?.getClientRects().length > 0 && !live.closest('[aria-hidden="true"]'));
+
+// Count updates as well as checking the final text: two writes could read twice.
+function checkAnnouncement(name, button, expected) {
+  const changes = new MutationObserver(() => {});
+  if (live) changes.observe(live, { childList: true, characterData: true, subtree: true });
+  button.click();
+  const count = changes.takeRecords().length;
+  changes.disconnect();
+  check(name, count === 1 && live?.textContent === expected, `updates: ${count}, text: ${live?.textContent}`);
+}
+
+// Three ones can only make 1, 2 and 3. Wipe them to force legal passes.
+startGame({ count: 1, names: ["Ada"], limit: 3 });
+const random = frame.contentWindow.Math.random;
+frame.contentWindow.Math.random = () => 0;
+$("roll").click();
+checkAnnouncement("wipe includes the maths, score and turn", cells()[0],
+  "Ada wiped 1 with 1 plus 1 minus 1, scoring 1 point. Ada's turn: roll the dice.");
+checkAnnouncement("rolling doesn't repeat the wipe", $("roll"), "Ada: pick a number.");
+checkAnnouncement("a neighbouring wipe scores two points", cells()[1],
+  "Ada wiped 2 with 1 times 1 plus 1, scoring 2 points. Ada's turn: roll the dice.");
+$("roll").click();
+cells()[2].click();
+for (let i = 1; i <= 3; i++) {
+  $("roll").click();
+  const prompt = i === 3 ? "Game over: 5 points, cleared 3 of 64." : "Ada's turn: roll the dice.";
+  checkAnnouncement(`pass ${i} includes the turn or result`, $("pass"), `Ada passed. ${prompt}`);
+}
+frame.contentWindow.Math.random = random;
+
 // ---- Move aid off: illegal moves are penalised -----------------------------
 startGame({ count: 2, names: ["Ada", "Brook"], aid: false });
+check("a new game announces only the first turn", live?.textContent === "Ada's turn: roll the dice.");
 $("roll").click();
 const wrong = unmakeableCell();
-wrong.click();
+checkAnnouncement("wrong number announces the penalty and next turn", wrong,
+  `Ada picked ${wrong.textContent}, which those dice can't make: minus 1 point. Brook's turn: roll the dice.`);
 check("wrong number costs a point", scores()[0] === -1 && !wrong.classList.contains("wiped"), JSON.stringify(scores()));
 check("penalty is spelled out", $("last").textContent.endsWith("−1 point.") && !$("last").textContent.includes("(−1)"), $("last").textContent);
 check("wrong number uses up a pass", $("pass-dots").textContent === "●●●●●○", $("pass-dots").textContent);
@@ -112,7 +149,8 @@ for (let tries = 0; tries < 20; tries++) {
 }
 check("Pass stays enabled even with a move (no hints)", !$("pass").disabled);
 const brookBefore = scores()[1];
-$("pass").click();
+checkAnnouncement("wrong pass announces the penalty and next turn", $("pass"),
+  "Brook passed with a move available: minus 1 point. Ada's turn: roll the dice.");
 check("passing with a move costs a point", scores()[1] === brookBefore - 1 && $("last").textContent.includes("move available"), $("last").textContent);
 
 // ---- Ending ----------------------------------------------------------------
