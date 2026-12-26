@@ -54,8 +54,10 @@ function act(action) {
   if (!state) return;
   const next = action(state);
   if (next === state) return;
+  // Rolling keeps the last move on screen. Only a new event should be read out.
+  const newMove = next.lastEvent !== state.lastEvent;
   state = next;
-  render();
+  render(newMove);
   moveFocus();
 }
 
@@ -94,7 +96,7 @@ function startGame(/** @type {GameState} */ fresh) {
 }
 
 /** Redraw the whole game view from `state`. */
-function render() {
+function render(newMove = false) {
   if (!state) return;
   const s = state;
   const player = s.players[s.current];
@@ -167,9 +169,11 @@ function render() {
   $("roll").classList.toggle("primary", canRoll);
   $("pass").classList.toggle("primary", s.stage === "choose" && s.aid && canPass);
 
-  // Status and last move.
-  $("status").textContent = statusText(s, player.name, highlight.size);
+  // Two visible lines, but just one update for screen readers.
+  const status = statusText(s, player.name, highlight.size);
+  $("status").textContent = status;
   $("last").textContent = lastMoveText(s);
+  $("announcement").textContent = newMove ? `${lastMoveText(s, { spoken: true })} ${status}` : status;
   $("code").textContent = s.boardCode ? `Board code: ${formatBoardCode(s.boardCode)}` : "Classic board";
 }
 
@@ -191,19 +195,32 @@ function statusText(s, name, highlighted) {
   return `${name}: pick a number.`;
 }
 
-function lastMoveText(/** @type {GameState} */ s) {
+// Screen readers can skip punctuation, including the brackets that tell us
+// which step comes first. Spell out the maths without changing player names.
+function spokenExpression(/** @type {string} */ expression) {
+  return expression.replaceAll("(", "open bracket ").replaceAll(")", " close bracket")
+    .replaceAll("+", "plus").replaceAll("−", "minus")
+    .replaceAll("×", "times").replaceAll("÷", "divided by");
+}
+
+function lastMoveText(/** @type {GameState} */ s, { spoken = false } = {}) {
   const e = s.lastEvent;
   if (!e) return "";
   const who = s.players[e.player].name;
   switch (e.kind) {
     // The points are written out in words: "(+1)" right after an expression
     // reads as if it were part of the maths.
-    case "wipe": return `${who} wiped ${e.number} with ${e.expression}, scoring ${e.points} ${e.points === 1 ? "point" : "points"}.`;
+    case "wipe": {
+      const expression = spoken ? spokenExpression(e.expression) : e.expression;
+      return `${who} wiped ${e.number} with ${expression}, scoring ${e.points} ${e.points === 1 ? "point" : "points"}.`;
+    }
     case "pass": return `${who} passed.`;
-    case "illegal":
+    case "illegal": {
+      const penalty = spoken ? "minus 1 point" : "−1 point";
       return e.number === null
-        ? `${who} passed with a move available: −1 point.`
-        : `${who} picked ${e.number}, which those dice can't make: −1 point.`;
+        ? `${who} passed with a move available: ${penalty}.`
+        : `${who} picked ${e.number}, which those dice can't make: ${penalty}.`;
+    }
   }
 }
 
@@ -212,6 +229,7 @@ $("pass").addEventListener("click", () => act(pass));
 $("new-game").addEventListener("click", () => {
   if (state && state.stage !== "over" && !confirm("Abandon this game and start a new one?")) return;
   state = null;
+  $("announcement").textContent = "";
   $("game").hidden = true;
   $("setup").hidden = false;
 });

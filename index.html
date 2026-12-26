@@ -51,6 +51,9 @@
       </form>
     </section>
 
+    <!-- Keep the live region ready even while the game is hidden. -->
+    <div id="announcement" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
     <!-- The game itself -->
     <section id="game" hidden aria-label="Game">
       <div id="board" class="board"></div>
@@ -64,7 +67,7 @@
           <button id="roll" type="button">Roll</button>
           <button id="pass" type="button">Pass</button>
         </div>
-        <p id="status" class="status" aria-live="polite"></p>
+        <p id="status" class="status"></p>
         <p id="last" class="last"></p>
         <p id="code" class="code"></p>
         <button id="new-game" type="button" class="quiet">New game</button>
